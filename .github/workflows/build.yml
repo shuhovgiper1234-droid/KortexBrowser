@@ -7,7 +7,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -q 2313.zip
+        with:
+          fetch-depth: 0
+      - name: Unzip newest archive
+        run: |
+          ls -la
+          newest=$(for f in *.zip; do echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | tail -1 | cut -d' ' -f2-)
+          echo "Using: $newest"
+          unzip -q "$newest"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
