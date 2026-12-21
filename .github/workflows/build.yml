@@ -13,13 +13,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Unpack zip & find project
+      - name: Unpack archives safely
         run: |
-          ls -la
-          for z in *.zip; do
-            [ -e "$z" ] && unzip -o "$z" -d .
+          mkdir -p _src
+          for z in 2313.zip MyBrowser.zip; do
+            if [ -f "$z" ]; then
+              echo "Unpacking $z..."
+              unzip -o -q "$z" -d _src || true
+            fi
           done
-          find . -maxdepth 5 \( -name "gradlew" -o -name "build.gradle*" -o -name "settings.gradle*" \)
+          find _src -maxdepth 6 | head -n 80
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -27,26 +30,32 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Build Debug APK
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Check & Build Debug APK
         run: |
-          GW=$(find . -maxdepth 5 -name "gradlew" | head -n 1)
-          if [ -n "$GW" ]; then
-            DIR=$(dirname "$GW")
-            chmod +x "$GW"
-            (cd "$DIR" && ./gradlew assembleDebug --no-daemon)
+          PROJ_DIR=$(find _src -maxdepth 6 -name "build.gradle*" -o -name "settings.gradle*" | head -n 1 | xargs -r dirname)
+          echo "Detected project dir: ${PROJ_DIR:-NONE}"
+          if [ -z "$PROJ_DIR" ]; then
+            echo "В архивах только исходники без Gradle-проекта (нет build.gradle/settings.gradle). Нужен скелет Android-проекта."
+            exit 1
+          fi
+          if [ -f "$PROJ_DIR/gradlew" ]; then
+            chmod +x "$PROJ_DIR/gradlew"
+            (cd "$PROJ_DIR" && ./gradlew assembleDebug --no-daemon)
           else
-            GRADLE_FILE=$(find . -maxdepth 5 -name "settings.gradle*" -o -name "build.gradle*" | head -n 1)
-            if [ -z "$GRADLE_FILE" ]; then
-              echo "ERROR: Android Gradle project not found in repo"
-              exit 1
+            gradle wrapper --gradle-version 8.7 -p "$PROJ_DIR" || true
+            if [ -f "$PROJ_DIR/gradlew" ]; then
+              chmod +x "$PROJ_DIR/gradlew"
+              (cd "$PROJ_DIR" && ./gradlew assembleDebug --no-daemon)
+            else
+              (cd "$PROJ_DIR" && gradle assembleDebug --no-daemon)
             fi
-            DIR=$(dirname "$GRADLE_FILE")
-            echo "gradlew not found, trying system gradle in $DIR"
-            (cd "$DIR" && gradle assembleDebug --no-daemon)
           fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: kortex-debug-apk
-          path: "**/build/outputs/apk/debug/*.apk"
+          path: "_src/**/build/outputs/apk/debug/*.apk"
