@@ -10,17 +10,16 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Unpack project zip (if present)
+      - name: Unpack zip & find project
         run: |
-          if [ -f "2313.zip" ]; then
-            unzip -o "2313.zip" -d .
-          elif [ -f "MyBrowser.zip" ]; then
-            unzip -o "MyBrowser.zip" -d .
-          fi
           ls -la
+          for z in *.zip; do
+            [ -e "$z" ] && unzip -o "$z" -d .
+          done
+          find . -maxdepth 5 \( -name "gradlew" -o -name "build.gradle*" -o -name "settings.gradle*" \)
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -28,16 +27,26 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
       - name: Build Debug APK
         run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          GW=$(find . -maxdepth 5 -name "gradlew" | head -n 1)
+          if [ -n "$GW" ]; then
+            DIR=$(dirname "$GW")
+            chmod +x "$GW"
+            (cd "$DIR" && ./gradlew assembleDebug --no-daemon)
+          else
+            GRADLE_FILE=$(find . -maxdepth 5 -name "settings.gradle*" -o -name "build.gradle*" | head -n 1)
+            if [ -z "$GRADLE_FILE" ]; then
+              echo "ERROR: Android Gradle project not found in repo"
+              exit 1
+            fi
+            DIR=$(dirname "$GRADLE_FILE")
+            echo "gradlew not found, trying system gradle in $DIR"
+            (cd "$DIR" && gradle assembleDebug --no-daemon)
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: kortex-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: "**/build/outputs/apk/debug/*.apk"
